@@ -1,0 +1,122 @@
+@startuml
+title "P&F Safe" Domain Model
+
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor White
+  BorderColor #444444
+}
+
+package "Account Aggregate" {
+  class Account <<Aggregate Root>> {
+    - accountId : UUID
+  }
+  class Username <<Value Object>> {
+    - value : String
+  }
+  class Email <<Value Object>> {
+    - value : String
+  }
+  class PasswordHash <<Value Object>> {
+    - algorithm : String
+    - hash : String
+    - salt : String
+    - workFactor : Integer
+  }
+  Account *-- Username
+  Account *-- Email
+  Account *-- PasswordHash
+}
+
+package "Safe Aggregate" {
+  class Safe <<Aggregate Root>> {
+    - safeId : UUID
+    - ownerId : AccountId
+    - rootIndexId : IndexId
+    - blobSize : Integer
+    - encryptionVersion : Integer
+    - kdfSalt : byte[]
+  }
+
+  abstract class Index <<Entity>> {
+    - indexId : IndexId
+    - createdAt : DateTime
+    - updatedAt : DateTime
+  }
+
+  class DirectoryIndex <<Entity>>
+  class FileIndex <<Entity>> {
+    - realLength : long
+    - mimeType : String
+    - dataKey : SecretKey
+  }
+
+  class PasswordBox <<Entity>>{
+  PasswordBlobs : BlobId[]
+  }
+
+  class DirectoryEntry <<Value Object>> {
+    - name : String
+    - childId : IndexId
+    - childKey : SecretKey
+  }
+
+  class ChunkRef <<Value Object>> {
+    - position : int
+    - blobId : BlobId
+  }
+
+
+  Safe --> PasswordBox : root
+  Safe --> Index : root
+  Index <|-- DirectoryIndex
+  Index <|-- FileIndex
+
+  DirectoryIndex *-- "0..*" DirectoryEntry
+  FileIndex *-- "1..*" ChunkRef
+}
+
+package "Blob Storage" {
+  class Blob <<Value Object>> {
+    - blobId : BlobId (random)
+    - bytes : byte[BLOB_SIZE]
+  }
+  interface BlobStore <<Repository>> {
+    + put(blob : Blob)
+    + get(id : BlobId) : Blob
+  }
+  BlobStore ..> Blob
+}
+
+
+  class AuditEntry <<Reference>> {
+    - auditId : UUID
+    - accountId : AccountId
+    - indexId : IndexId
+    - action : AuditAction
+    - time : Instant
+  }
+
+
+class SecretKey <<Value Object>> {
+  - bytes : byte[]
+}
+
+class Cipher <<Domain Service>> {
+  + encrypt(plain : byte[], key : SecretKey, aad : byte[]) : byte[]
+  + decrypt(sealed : byte[], key : SecretKey, aad : byte[]) : byte[]
+}
+
+class KeyDerivation <<Domain Service>> {
+  + deriveRootKey(password : String, salt : byte[]) : SecretKey
+}
+
+Safe ..> Account : ownerId
+ChunkRef ..> Blob : blobId
+PasswordBox ..> Blob : blobId
+AuditEntry ..> Account : accountId
+Cipher ..> SecretKey
+KeyDerivation ..> SecretKey
+@enduml
